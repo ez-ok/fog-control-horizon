@@ -1,8 +1,8 @@
 id = "fog_control"
 name = "Simple Fog Control"
-version = "2.0.0"
+version = "2.0.1"
 description = "Control water, nether, end and terrain fog."
-authors = ["Ludovic"]
+authors = ["Manuel"]
 license = "MIT"
 homepage = "https://github.com/Draradech/SimpleFogControl"
 api = "0.2"
