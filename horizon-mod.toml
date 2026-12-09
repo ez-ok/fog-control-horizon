@@ -2,7 +2,7 @@ id = "fog_control"
 name = "Simple Fog Control"
 version = "2.0.1"
 description = "Control water, nether, end and terrain fog."
-authors = ["Manuel"]
+authors = ["ez-ok"]
 license = "MIT"
 homepage = "https://github.com/Draradech/SimpleFogControl"
 api = "0.2"
@@ -11,5 +11,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "8c402229c92778294e2a729623355f8427372a3c"
+horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

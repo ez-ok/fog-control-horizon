@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 pub const ID: &str = "fog_control";
-pub const VERSION: &str = "2.0.0";
+pub const VERSION: &str = "2.0.1";
 pub const DESCRIPTION: &str = "Control water, nether, end and terrain fog.";
 
 /// The level names the game reports for the dimensions the original treats apart.
