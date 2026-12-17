@@ -1,10 +1,10 @@
-# Simple Fog Control 2.0.1
+# Simple Fog Control 2.0.2
 
 A port of [SimpleFogControl](https://github.com/Draradech/SimpleFogControl) by Manuel Kasten (MIT),
 rewritten in Rust for Horizon on Minecraft 26.3. The original patches three vanilla fog classes; this
 port does the same work in Horizon's `render_fog` hook, so it changes no game code and needs no mixin.
 
-Built for Horizon Nightly 2026-12-06 (`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`).
+Built for Horizon Nightly 2026-12-13 (`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`).
 
 ## Settings (Options > Mods > Simple Fog Control)
 
