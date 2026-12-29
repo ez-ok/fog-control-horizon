@@ -23,10 +23,15 @@ const RAINING: f32 = 0.2;
 /// (the swamp's 60 against the usual 96); the original reads the same number
 /// from `WATER_FOG_END_DISTANCE` and compares it with 90.
 const SWAMP_END: f32 = 90.0;
+/// `minecraft:visual/water_fog_end_distance`: the default, and the two swamps' multiplier.
+const WATER_END: f32 = 96.0;
+const SWAMP_FACTOR: f32 = 0.85;
 
 /// The original's settings, with its defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
+    /// The view distance, in chunks, the percentages are of; 0 uses the real one.
+    pub reference: f32,
     pub overworld: bool,
     pub overworld_start: f32,
     pub overworld_end: f32,
@@ -54,6 +59,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            reference: 0.0,
             overworld: true,
             overworld_start: 70.0,
             overworld_end: 130.0,
@@ -86,6 +92,7 @@ impl Settings {
         let at = |key: &str, default: f32| host.setting_f64(key).map_or(default, |v| v as f32);
         let d = Settings::default();
         Self {
+            reference: at("reference", d.reference),
             overworld: on("overworld", d.overworld),
             overworld_start: at("overworld_start", d.overworld_start),
             overworld_end: at("overworld_end", d.overworld_end),
@@ -145,6 +152,8 @@ pub struct Frame {
     pub view_distance: f32,
     pub dimension: Dimension,
     pub water: bool,
+    /// The camera's biome has the murky swamp water.
+    pub swamp: bool,
     pub raining: bool,
     pub indoor: bool,
     /// Real time since the last frame, in ticks.
@@ -167,7 +176,7 @@ pub fn apply(fog: &mut FogData, frame: &Frame, s: &Settings, ease: &mut Ease) {
     }
     if frame.water {
         if s.water {
-            water(fog, frame.view_distance, s);
+            water(fog, frame, s);
         }
     } else if frame.dimension.enabled(s) {
         match frame.dimension {
@@ -237,11 +246,21 @@ fn overworld(fog: &mut FogData, frame: &Frame, s: &Settings, ease: &mut Ease) {
     fog.sky_end = fog.environmental_end.min(view);
 }
 
-fn water(fog: &mut FogData, view: f32, s: &Settings) {
-    // Read before overwriting: the game's water fog end is the murky biome's tell.
-    let swamp = fog.environmental_end < SWAMP_END;
+/// The distance the percentages are of, in blocks.
+fn view_distance(s: &Settings, render_distance: i32) -> f32 {
+    let chunks = if s.reference >= 1.0 { s.reference } else { render_distance as f32 };
+    chunks * 16.0
+}
+
+fn water(fog: &mut FogData, frame: &Frame, s: &Settings) {
+    let view = frame.view_distance;
+    // The game's own end is the biome's distance times `max(0.25, waterVision)`, so dividing the
+    // distance out leaves the multiplier the original applies.
+    let base = WATER_END * if frame.swamp { SWAMP_FACTOR } else { 1.0 };
+    let vision = (fog.environmental_end / base).clamp(0.25, 1.0);
     fog.environmental_start = view * s.water_start * 0.01;
-    let end = view * if swamp { s.water_swamp } else { s.water_end } * 0.01;
+    let murky = base < SWAMP_END;
+    let end = view * if murky { s.water_swamp } else { s.water_end } * 0.01 * vision;
     fog.environmental_end = end;
     fog.sky_end = end;
     fog.cloud_end = end;
@@ -304,12 +323,20 @@ impl mod_api::Hooks for FogControl {
         let d = Settings::default();
         let toggle = |key: &str, label: &str, on: bool| mod_api::SettingSpec::toggle(key, label, on);
         let percent = |key: &str, label: &str, default: f32| {
-            mod_api::SettingSpec::range(key, label, -100.0, 300.0, 1.0, f64::from(default))
+            mod_api::SettingSpec::range(key, label, -100.0, 2000.0, 1.0, f64::from(default))
         };
         let density = |key: &str, label: &str, default: f32| {
             mod_api::SettingSpec::range(key, label, 0.0, 100.0, 1.0, f64::from(default))
         };
         for spec in [
+            mod_api::SettingSpec::range(
+                "reference",
+                "Percentages are of (chunks, 0 = render distance)",
+                0.0,
+                128.0,
+                1.0,
+                f64::from(d.reference),
+            ),
             toggle("overworld", "Overworld fog", d.overworld),
             percent("overworld_start", "Overworld: fog begin (%)", d.overworld_start),
             percent("overworld_end", "Overworld: fog end (%)", d.overworld_end),
@@ -358,13 +385,20 @@ impl mod_api::Hooks for FogControl {
 
     fn render_fog(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderFogEvent<'_>) {
         let settings = SETTINGS.with_borrow_mut(|s| *s.get_or_insert_with(|| Settings::read(host)));
-        let view_distance = host.graphics_options().render_distance as f32 * 16.0;
+        let view_distance = view_distance(&settings, host.graphics_options().render_distance as i32);
         let dimension = Dimension::of(host.dimension());
         let level = host.level(host.dimension());
         let raining = level
             .and_then(|level| level.weather(host as &dyn mod_api::Host))
             .is_some_and(|(rain, _)| rain > RAINING);
         let camera = event.camera;
+        let water = event.fog_type == FogType::Water;
+        let swamp = water
+            && level
+                .and_then(|level| {
+                    level.client_biome(host, camera.map(|v| v.floor() as i32))
+                })
+                .is_some_and(|biome| biome.ends_with("swamp"));
         let indoor = host
             .client_surface_heights(
                 &[(camera[0].floor() as i32, camera[2].floor() as i32)],
@@ -381,7 +415,8 @@ impl mod_api::Hooks for FogControl {
         let frame = Frame {
             view_distance,
             dimension,
-            water: event.fog_type == FogType::Water,
+            water,
+            swamp,
             raining,
             indoor,
             dt_ticks,
@@ -411,9 +446,41 @@ mod tests {
             view_distance: 240.0,
             dimension,
             water: false,
+            swamp: false,
             raining: false,
             indoor: false,
             dt_ticks: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_reference_distance_keeps_the_fog_in_place() {
+        // The frame's distance is the reference's, whatever the render distance is.
+        let s = Settings {
+            reference: 10.0,
+            overworld_start: 30.0,
+            overworld_end: 550.0,
+            ..Settings::default()
+        };
+        assert_eq!(view_distance(&s, 48), 160.0);
+        assert_eq!(view_distance(&Settings::default(), 48), 768.0);
+        let at = Frame { view_distance: view_distance(&s, 48), ..frame(Dimension::Overworld) };
+        let mut fog = vanilla();
+        apply(&mut fog, &at, &s, &mut Ease::default());
+        assert_eq!((fog.environmental_start, fog.environmental_end), (48.0, 880.0));
+    }
+
+    #[test]
+    fn water_opens_up_with_the_players_water_vision() {
+        let s = Settings::default();
+        for (vision, end) in [(0.0, 54.0), (0.6, 129.6), (1.0, 216.0)] {
+            let mut fog = FogData {
+                environmental_end: 96.0 * f32::max(vision, 0.25),
+                ..vanilla()
+            };
+            let wet = Frame { water: true, ..frame(Dimension::Overworld) };
+            apply(&mut fog, &wet, &s, &mut Ease::default());
+            assert!((fog.environmental_end - end).abs() < 0.01);
         }
     }
 
@@ -527,13 +594,14 @@ mod tests {
         assert_eq!(clear.environmental_start, -48.0);
         assert_eq!(clear.environmental_end, 216.0);
         let mut murky = FogData {
-            environmental_end: 60.0,
+            environmental_end: 96.0 * 0.85,
             ..vanilla()
         };
         apply(
             &mut murky,
             &Frame {
                 water: true,
+                swamp: true,
                 ..frame(Dimension::Overworld)
             },
             &s,
